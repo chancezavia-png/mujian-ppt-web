@@ -1,0 +1,10 @@
+# Local build and release output
+/安装包/
+/mujian-ppt-web-windows.zip
+
+# Editor, Windows and Office working files
+.vs/
+*.user
+Thumbs.db
+Desktop.ini
+~$*
