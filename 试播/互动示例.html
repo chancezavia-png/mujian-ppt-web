@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幕间 · 放映试播</title>
+<style>
+*{box-sizing:border-box}body{--accent:#d89b50;--glow:#ffe2a6;margin:0;background:#122d29;color:#f3f3e7;font:clamp(16px,2vw,25px)/1.5 'Microsoft YaHei UI',sans-serif}
+main{margin:auto;width:min(880px,95vw);padding:4vh 3vw}h1{font-size:clamp(22px,5vw,48px);margin:0}
+.scene{position:relative;margin:3vh 0;height:clamp(90px,37vh,340px);overflow:hidden;background:#0a1e1b;border-radius:8px}
+.beam{position:absolute;inset:0 20%;clip-path:polygon(45% 0,55% 0,100% 100%,0 100%);background:linear-gradient(var(--accent),transparent);transition:background .15s}
+.orb{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);height:54%;aspect-ratio:1;border-radius:50%;background:radial-gradient(ellipse at 30% 20%,#fff,var(--glow) 18%,var(--accent) 46%,#112c25 90%)}
+.buttons{display:flex;gap:10px;flex-wrap:wrap}button{font:inherit;padding:.25em .85em;border:1px solid #89ac9d;border-radius:5px;color:inherit;background:transparent;cursor:pointer}button[aria-pressed=true]{background:#e4efdf;color:#173e33}
+label{display:flex;align-items:center;gap:18px;margin:18px 0}input{width:min(42vw,300px);accent-color:var(--glow)}output{font-variant-numeric:tabular-nums}
+</style><main><h1>舞台灯光试播</h1><div class="scene"><div class="beam"></div><div class="orb"></div></div>
+<div class="buttons"><button aria-pressed="true" data-a="#d89b50" data-b="#ffe2a6">暖金</button><button aria-pressed="false" data-a="#598eb0" data-b="#c5eeff">月蓝</button><button aria-pressed="false" data-a="#be729b" data-b="#f6bcdb">晚霞</button></div>
+<label>光束亮度 <input type="range" min="0" max="100" value="75"> <output>75%</output></label></main>
+<script>
+const beam=document.querySelector('.beam'), range=document.querySelector('input'), buttons=document.querySelectorAll('button');
+function update(){beam.style.opacity=range.value/100;document.querySelector('output').value=range.value+'%'}
+range.addEventListener('input',update);update();
+buttons.forEach(button=>button.addEventListener('click',()=>{
+ document.body.style.setProperty('--accent',button.dataset.a);document.body.style.setProperty('--glow',button.dataset.b);
+ buttons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+}));
+</script></html>
