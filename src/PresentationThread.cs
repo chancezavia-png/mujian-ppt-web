@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -13,27 +14,42 @@ namespace StageLink
         private Control dispatcher;
         private ApplicationContext context;
         private SessionController session;
+        private readonly Queue<Action<SessionController>> waiting = new Queue<Action<SessionController>>();
         private bool disposed;
 
-        internal void Start(object host)
+        internal void Start(object host, bool usePersonal)
         {
             IntPtr commandWindow = HostWindows.GetForegroundWindow();
+            Post(delegate(SessionController c) { c.Start(host, commandWindow, usePersonal); });
+        }
+
+        internal void ClearSignIn(object host)
+        {
+            IntPtr owner = HostWindows.GetForegroundWindow();
+            Post(delegate(SessionController c) {
+                c.ClearSignIn(HostWindows.IsWindow(owner) ? owner : HostWindows.OfficeWindow(host));
+            });
+        }
+
+        private void Post(Action<SessionController> command)
+        {
             lock (gate)
             {
                 if (disposed) return;
                 if (dispatcher != null)
                 {
-                    dispatcher.BeginInvoke((Action)delegate { if (!disposed) session.Start(host, commandWindow); });
+                    dispatcher.BeginInvoke((Action)delegate { if (!disposed) command(session); });
                     return;
                 }
+                waiting.Enqueue(command);
                 if (thread != null) return;
-                thread = new Thread(delegate() { Run(host, commandWindow); }) { IsBackground = true, Name = "幕间 · 网页放映" };
+                thread = new Thread(Run) { IsBackground = true, Name = "幕间 · 网页放映" };
                 thread.SetApartmentState(ApartmentState.STA);
                 thread.Start();
             }
         }
 
-        private void Run(object host, IntPtr commandWindow)
+        private void Run()
         {
             // This thread owns all plugin windows and exits with the message loop.
             HostWindows.UsePerMonitorDpiForCurrentThread();
@@ -47,8 +63,12 @@ namespace StageLink
                 {
                     if (disposed) return;
                     dispatcher = dispatch; context = loop; session = controller;
+                    while (waiting.Count > 0)
+                    {
+                        var command = waiting.Dequeue();
+                        dispatch.BeginInvoke((Action)delegate { if (!disposed) command(controller); });
+                    }
                 }
-                dispatch.BeginInvoke((Action)delegate { if (!disposed) controller.Start(host, commandWindow); });
                 try { Application.Run(loop); }
                 finally
                 {
@@ -63,6 +83,7 @@ namespace StageLink
             {
                 if (disposed) return;
                 disposed = true;
+                waiting.Clear();
                 if (dispatcher == null) return;
                 var loop = context;
                 // Waiting on this thread from an Office callback can deadlock an in-flight COM call.

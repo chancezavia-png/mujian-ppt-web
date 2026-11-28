@@ -26,7 +26,7 @@ namespace StageLink
         private bool disposed, opened, started, loading;
 
         internal static WebStage Open(string url, IntPtr showWindow, IntPtr presenterWindow,
-            Rectangle showBounds, Action closed, IntPtr editorWindow = default(IntPtr))
+            Rectangle showBounds, Action closed, IntPtr editorWindow = default(IntPtr), Action<string> openPersonal = null)
         {
             Uri uri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri) ||
@@ -48,6 +48,11 @@ namespace StageLink
             }
             if (!IsWindow(showWindow)) throw new InvalidOperationException("幻灯片放映窗口已结束。");
             var stage = new WebStage(uri, file, suffix, showWindow, presenterWindow, showBounds, closed, editorWindow);
+            if (openPersonal != null)
+                stage.presenter.PersonalRequested += delegate {
+                    try { openPersonal(stage.presenter.Browser.AddressForPersonalBrowser(url)); }
+                    catch (Exception ex) { stage.presenter.Status(ex.GetBaseException().Message); }
+                };
             try
             {
                 stage.Show();
@@ -56,6 +61,11 @@ namespace StageLink
                 return stage;
             }
             catch { stage.Dispose(); throw; }
+        }
+
+        internal void ActivatePresenter()
+        {
+            if (!disposed && presenter.Visible) presenter.Activate();
         }
 
         private WebStage(Uri uri, string file, string suffix, IntPtr showHwnd, IntPtr presenterHwnd, Rectangle slide, Action closed, IntPtr editorWindow)
@@ -250,6 +260,7 @@ namespace StageLink
         private Size ratio;
         internal event Action ReturnRequested;
         internal event Action ReloadRequested;
+        internal event Action PersonalRequested;
 
         internal OperatorSurface(Size ratio)
         {
@@ -269,11 +280,18 @@ namespace StageLink
             Controls.Add(viewport);
             var toolbar = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(6, 5, 6, 5), BackColor = Color.FromArgb(30, 37, 45) };
             Button back = CreateButton("后退", 64, false);
+            Button forward = CreateButton("前进", 64, false);
             back.Enabled = false;
+            forward.Enabled = false;
             back.Click += delegate { Browser.GoBack(); };
-            Browser.HistoryChanged += delegate(bool canGoBack) { if (!IsDisposed) back.Enabled = canGoBack; };
+            forward.Click += delegate { Browser.GoForward(); };
+            Browser.HistoryChanged += delegate(bool canGoBack, bool canGoForward) {
+                if (!IsDisposed) { back.Enabled = canGoBack; forward.Enabled = canGoForward; }
+            };
             Button reload = CreateButton("刷新", 64, false);
             reload.Click += delegate { if (ReloadRequested != null) ReloadRequested(); };
+            Button personal = CreateButton("用我的浏览器", 128, false);
+            personal.Click += delegate { if (PersonalRequested != null) PersonalRequested(); };
             Button leave = CreateButton("返回幻灯片   Esc", 142, true);
             leave.Dock = DockStyle.Right;
             leave.Click += delegate { if (ReturnRequested != null) ReturnRequested(); };
@@ -283,7 +301,9 @@ namespace StageLink
             location.AutoEllipsis = true;
             location.Padding = new Padding(10, 0, 4, 0);
             toolbar.Controls.Add(location);
+            toolbar.Controls.Add(personal);
             toolbar.Controls.Add(reload);
+            toolbar.Controls.Add(forward);
             toolbar.Controls.Add(back);
             toolbar.Controls.Add(leave);
             Controls.Add(toolbar);

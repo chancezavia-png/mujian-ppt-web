@@ -32,6 +32,8 @@ namespace StageLink
     {
         [DispId(101)] void OpenFromRibbon([MarshalAs(UnmanagedType.IDispatch)] object control);
         [DispId(102)] void ShowWeb();
+        [DispId(103)] void OpenPersonalFromRibbon([MarshalAs(UnmanagedType.IDispatch)] object control);
+        [DispId(104)] void ClearSignInFromRibbon([MarshalAs(UnmanagedType.IDispatch)] object control);
     }
 
     [ComVisible(true), Guid("0690D7F4-D606-4C02-9A0B-1F1E8B4658B0"), ProgId("MuJian.PowerPoint")]
@@ -39,6 +41,8 @@ namespace StageLink
     public sealed class PowerPointAddIn : IWebCommands, IOfficeAddIn, IOfficeRibbon
     {
         private const string CommandTag = "MuJian.PowerPoint.ShowWeb";
+        private const string PersonalTag = "MuJian.PowerPoint.ShowPersonal";
+        private const string ClearTag = "MuJian.PowerPoint.ClearSignIn";
         private static readonly Guid ButtonEvents = new Guid("000C0351-0000-0000-C000-000000000046");
         private delegate void ButtonClick(object button, ref bool cancelDefault);
         private readonly Dictionary<string, object> buttons = new Dictionary<string, object>();
@@ -65,22 +69,36 @@ namespace StageLink
                 "<ribbon><tabs><tab id='MuJianTab' label='幕间'><group id='MuJianGroup' label='放映'>" +
                 "<button id='MuJianShowWeb' label='网页放映' imageMso='WebPagePreview' size='large' " +
                 "screentip='开始网页放映' onAction='OpenFromRibbon'/>" +
+                "<button id='MuJianPersonal' label='用我的浏览器放映' imageMso='HyperlinkInsert' size='large' " +
+                "screentip='放映时选择日常浏览器或已有窗口' onAction='OpenPersonalFromRibbon'/>" +
+                "</group><group id='MuJianAccount' label='内置网页'>" +
+                "<button id='MuJianClearSignIn' label='清除登录信息' " +
+                "screentip='清除幕间内置网页保存的网站登录信息' onAction='ClearSignInFromRibbon'/>" +
                 "</group></tab></tabs></ribbon></customUI>";
         }
 
         public void OpenFromRibbon(object control) { ShowWeb(); }
+        public void OpenPersonalFromRibbon(object control) { Dispatch(PersonalTag); }
+        public void ClearSignInFromRibbon(object control) { Dispatch(ClearTag); }
 
-        public void ShowWeb()
+        public void ShowWeb() { Dispatch(CommandTag); }
+
+        private void Dispatch(string command)
         {
             if (controller == null || application == null) return;
-            try { controller.Start(application); }
+            try
+            {
+                if (command == ClearTag) controller.ClearSignIn(application);
+                else if (command == CommandTag || command == PersonalTag)
+                    controller.Start(application, command == PersonalTag);
+            }
             catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, "幕间 · 网页放映", MessageBoxButtons.OK, MessageBoxIcon.Information); }
         }
 
         private void OnCommandBarClick(object button, ref bool cancelDefault)
         {
             cancelDefault = true;
-            ShowWeb();
+            Dispatch((string)((dynamic)button).Tag);
         }
 
         private void EnsureMenuEntries()
@@ -89,24 +107,32 @@ namespace StageLink
             // Hosts vary in which built-in menus exist. Each control is temporary and belongs to this host.
             foreach (string name in new[] { "Standard", "Slide Show Popup", "Slide Background Popup Menu", "Slide Miniature Popup Menu" })
             {
-                if (buttons.ContainsKey(name)) continue;
-                object control = null;
-                try
-                {
-                    dynamic bar = ((dynamic)application).CommandBars[name];
-                    dynamic button = bar.Controls.Add(1, Type.Missing, Type.Missing, Type.Missing, true);
-                    control = button;
-                    button.Caption = "网页放映";
-                    button.Tag = CommandTag;
-                    button.TooltipText = "幕间 · 网页放映";
-                    button.Style = 2; // msoButtonCaption
-                    ComEventsHelper.Combine(control, ButtonEvents, 1, click);
-                    buttons.Add(name, control);
-                }
-                catch (Exception)
-                {
-                    if (control != null) { try { ((dynamic)control).Delete(); } catch (Exception) { } }
-                }
+                AddMenuButton(name, CommandTag, "网页放映");
+                AddMenuButton(name, PersonalTag, "用我的浏览器放映");
+                if (name != "Slide Show Popup") AddMenuButton(name, ClearTag, "清除登录信息");
+            }
+        }
+
+        private void AddMenuButton(string barName, string tag, string caption)
+        {
+            string key = barName + "/" + tag;
+            if (buttons.ContainsKey(key)) return;
+            object control = null;
+            try
+            {
+                dynamic bar = ((dynamic)application).CommandBars[barName];
+                dynamic button = bar.Controls.Add(1, Type.Missing, Type.Missing, Type.Missing, true);
+                control = button;
+                button.Caption = caption;
+                button.Tag = tag;
+                button.TooltipText = "幕间 · " + caption;
+                button.Style = 2;
+                ComEventsHelper.Combine(control, ButtonEvents, 1, click);
+                buttons.Add(key, control);
+            }
+            catch (Exception)
+            {
+                if (control != null) { try { ((dynamic)control).Delete(); } catch (Exception) { } }
             }
         }
 

@@ -23,14 +23,13 @@ namespace StageLink
         private bool mirroring;
         private ulong currentNavigation;
         private bool errorDocument;
-        private static readonly object LoaderLock = new object();
-        private static bool configuredLoader;
+        private string mappedHost, mappedDirectory;
 
         public event Action<Bitmap> FrameReady;
         public event Action<string> AddressChanged;
         public event Action<string> Problem;
         public event Action<string> LoadFailed;
-        public event Action<bool> HistoryChanged;
+        public event Action<bool, bool> HistoryChanged;
         public event Action ReturnRequested;
 
         public LiveBrowser()
@@ -100,8 +99,8 @@ namespace StageLink
                     Dock = DockStyle.Fill,
                     DefaultBackgroundColor = Color.White,
                     CreationProperties = new CoreWebView2CreationProperties {
-                        AdditionalBrowserArguments = "--force-color-profile=srgb",
-                        UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageLink", "Browser")
+                        AdditionalBrowserArguments = EmbeddedBrowserStorage.BrowserArguments,
+                        UserDataFolder = EmbeddedBrowserStorage.Folder
                     }
                 };
                 Controls.Add(view);
@@ -114,7 +113,11 @@ namespace StageLink
                 if (view != target || id != request) return;
                 var core = target.CoreWebView2;
                 if (directory != null)
+                {
                     core.SetVirtualHostNameToFolderMapping(host, directory, CoreWebView2HostResourceAccessKind.Deny);
+                    mappedHost = host;
+                    mappedDirectory = directory;
+                }
                 mirror.DocumentChanged();
                 core.Navigate(url);
                 target.Focus();
@@ -130,20 +133,7 @@ namespace StageLink
 
         private async Task InitializeAsync(WebView2 control)
         {
-            lock (LoaderLock)
-            {
-                if (!configuredLoader)
-                {
-                    string directory = Path.Combine(Path.GetDirectoryName(typeof(LiveBrowser).Assembly.Location),
-                        Environment.Is64BitProcess ? "x64" : "x86");
-                    if (!File.Exists(Path.Combine(directory, "WebView2Loader.dll")))
-                        throw new FileNotFoundException("插件目录缺少本机位数的 WebView2Loader.dll。");
-                    // Office is the executable host. Resolve the loader relative to the add-in.
-                    try { CoreWebView2Environment.SetLoaderDllFolderPath(directory); }
-                    catch (InvalidOperationException) { /* This SDK already loaded its native module in this AppDomain. */ }
-                    configuredLoader = true;
-                }
-            }
+            EmbeddedBrowserStorage.ConfigureLoader();
             await control.EnsureCoreWebView2Async(null);
             if (control != view) return;
             CoreWebView2 core = control.CoreWebView2;
@@ -208,7 +198,7 @@ namespace StageLink
                 }
             };
             core.HistoryChanged += delegate {
-                if (view == control && HistoryChanged != null) HistoryChanged(core.CanGoBack);
+                if (view == control && HistoryChanged != null) HistoryChanged(core.CanGoBack, core.CanGoForward);
             };
             core.SourceChanged += delegate {
                 if (view == control && AddressChanged != null) AddressChanged(core.Source);
@@ -237,6 +227,23 @@ namespace StageLink
         public void GoBack()
         {
             if (view != null && view.CoreWebView2 != null && view.CoreWebView2.CanGoBack) view.CoreWebView2.GoBack();
+        }
+
+        public void GoForward()
+        {
+            if (view != null && view.CoreWebView2 != null && view.CoreWebView2.CanGoForward) view.CoreWebView2.GoForward();
+        }
+
+        internal string AddressForPersonalBrowser(string fallback)
+        {
+            Uri current;
+            if (view == null || view.CoreWebView2 == null || !WebAddress(view.CoreWebView2.Source, out current)) return fallback;
+            if (!String.Equals(current.Host, mappedHost, StringComparison.OrdinalIgnoreCase)) return current.AbsoluteUri;
+            string root = Path.GetFullPath(mappedDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string relative = Uri.UnescapeDataString(current.AbsolutePath.TrimStart('/')).Replace('/', Path.DirectorySeparatorChar);
+            string path = Path.GetFullPath(Path.Combine(root, relative));
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return fallback;
+            return new Uri(path).AbsoluteUri + current.Query + current.Fragment;
         }
 
         public void ReloadPage()
